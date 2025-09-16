@@ -1,22 +1,36 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Plus, Filter, ChevronDown, ArrowLeft } from "lucide-react";
-import NewEventForm from "./NewEventForm";
+import SimpleEventForm from "./SimpleEventForm";
+import { eventService } from "../services/eventService";
+import { formatDate } from "../utils/dateUtils";
 
 export default function ProjectDetail({ project, onBack }) {
     const [filterOpen, setFilterOpen] = useState(false);
     const [selectedFilter, setSelectedFilter] = useState("All");
     const [showNewEventForm, setShowNewEventForm] = useState(false);
-    const [events, setEvents] = useState([
-        { id: 1, name: "IEEE Yesist'25", status: "Ongoing" },
-        { id: 2, name: "Techdivathon", status: "Draft" },
-        { id: 3, name: "Semiconductors webinar", status: "Completed" }
-    ]);
+    const [events, setEvents] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
 
-    const projectDescriptions = {
-        "IEEE 24 hrs hackathon": "IEEE Xtreme is a global, annual, virtual 24-hour programming competition hosted by the Institute of Electrical and Electronics Engineers (IEEE) for its student members. Teams of up to three undergraduate and/or graduate student members compete to solve a set of programming challenges, with solutions submitted online to an IEEE-proctored platform.",
-        "Techno symposium 2025": "A comprehensive technology symposium featuring cutting-edge research presentations, workshops, and networking opportunities for students and professionals in the tech industry.",
-        "NCC students camp": "National Cadet Corps training camp designed to develop leadership skills, discipline, and patriotism among students through various outdoor activities and training sessions."
-    };
+    // Fetch events for this project
+    useEffect(() => {
+        const fetchEvents = async () => {
+            if (!project.id) return;
+
+            try {
+                setLoading(true);
+                const projectEvents = await eventService.getEventsByProjectId(project.id);
+                setEvents(projectEvents);
+            } catch (err) {
+                console.error('Error fetching events:', err);
+                setError('Failed to load events');
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchEvents();
+    }, [project.id]);
 
     const handleAddEvent = () => {
         setShowNewEventForm(true);
@@ -26,30 +40,46 @@ export default function ProjectDetail({ project, onBack }) {
         setShowNewEventForm(false);
     };
 
-    const handleSaveEvent = (formData) => {
-        const newEvent = {
-            id: Date.now(),
-            name: formData.title,
-            status: formData.isDraft ? "Draft" : "Ongoing"
-        };
-        setEvents([...events, newEvent]);
-        setShowNewEventForm(false);
-    };
+    const handleSaveEvent = async (formData) => {
+        try {
+            const eventData = {
+                name: formData.title,
+                description: formData.description,
+                date: formData.date,
+                location: formData.location,
+                capacity: formData.capacity,
+                projectId: project.id,
+                status: formData.isDraft ? "draft" : "upcoming",
+                participants: 0
+            };
 
-    const getStatusColor = (status) => {
-        switch (status) {
-            case "Ongoing":
-                return "bg-purple-200 text-purple-800";
-            case "Draft":
-                return "bg-red-200 text-red-800";
-            case "Completed":
-                return "bg-green-200 text-green-800";
-            default:
-                return "bg-[var(--color-secondary)] text-[var(--color-text-secondary)]";
+            const newEvent = await eventService.createEvent(eventData);
+            setEvents([...events, newEvent]);
+            setShowNewEventForm(false);
+        } catch (err) {
+            console.error('Error creating event:', err);
+            alert('Failed to create event. Please try again.');
         }
     };
 
-    const filters = ["All", "Ongoing", "Draft", "Completed"];
+    const getStatusColor = (status) => {
+        switch (status?.toLowerCase()) {
+            case "ongoing":
+                return "bg-purple-200 text-purple-800";
+            case "draft":
+                return "bg-red-200 text-red-800";
+            case "completed":
+                return "bg-green-200 text-green-800";
+            case "upcoming":
+                return "bg-blue-200 text-blue-800";
+            case "cancelled":
+                return "bg-gray-200 text-gray-800";
+            default:
+                return "bg-gray-100 text-gray-600";
+        }
+    };
+
+    const filters = ["All", "Upcoming", "Ongoing", "Draft", "Completed", "Cancelled"];
 
     const filteredEvents = selectedFilter === "All"
         ? events
@@ -57,7 +87,7 @@ export default function ProjectDetail({ project, onBack }) {
 
     if (showNewEventForm) {
         return (
-            <NewEventForm
+            <SimpleEventForm
                 onBack={handleBackToProject}
                 onSave={handleSaveEvent}
             />
@@ -81,8 +111,38 @@ export default function ProjectDetail({ project, onBack }) {
                 <h2 className="text-lg font-medium text-gray-700 mb-4">Project description</h2>
                 <div className="bg-[var(--color-secondary)] p-6 rounded-lg">
                     <p className="text-gray-700 leading-relaxed">
-                        {projectDescriptions[project.name] || "Project description will be added soon."}
+                        {project.description || "Project description will be added soon."}
                     </p>
+
+                    {/* Project details */}
+                    <div className="mt-4 pt-4 border-t border-gray-200">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                            {project.startDate && (
+                                <div>
+                                    <span className="font-medium text-gray-600">Start Date:</span>
+                                    <span className="ml-2 text-gray-800">{formatDate(project.startDate, 'long')}</span>
+                                </div>
+                            )}
+                            {project.endDate && (
+                                <div>
+                                    <span className="font-medium text-gray-600">End Date:</span>
+                                    <span className="ml-2 text-gray-800">{formatDate(project.endDate, 'long')}</span>
+                                </div>
+                            )}
+                            {project.keywords && project.keywords.length > 0 && (
+                                <div className="sm:col-span-2">
+                                    <span className="font-medium text-gray-600">Keywords:</span>
+                                    <div className="flex flex-wrap gap-1 mt-1">
+                                        {project.keywords.map((keyword, index) => (
+                                            <span key={index} className="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded">
+                                                {keyword}
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -132,16 +192,52 @@ export default function ProjectDetail({ project, onBack }) {
                     </div>
                 </div>
 
-                <div className="space-y-3">
-                    {filteredEvents.map((event) => (
-                        <div key={event.id} className="bg-[var(--color-secondary)] p-4 rounded-lg hover:bg-[var(--color-accent)] transition-colors cursor-pointer flex justify-between items-center">
-                            <p className="text-gray-700 font-medium">{event.name}</p>
-                            <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(event.status)}`}>
-                                {event.status}
-                            </span>
-                        </div>
-                    ))}
-                </div>
+                {loading ? (
+                    <div className="text-center py-8">
+                        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500 mx-auto"></div>
+                        <p className="text-gray-500 mt-2">Loading events...</p>
+                    </div>
+                ) : error ? (
+                    <div className="bg-red-50 p-4 rounded-lg border border-red-200 text-center">
+                        <p className="text-red-600">{error}</p>
+                    </div>
+                ) : (
+                    <div className="space-y-3">
+                        {filteredEvents.map((event) => (
+                            <div key={event.id} className="bg-[var(--color-secondary)] p-4 rounded-lg hover:bg-[var(--color-accent)] transition-colors cursor-pointer">
+                                <div className="flex justify-between items-start mb-2">
+                                    <div className="flex-1">
+                                        <p className="text-gray-700 font-medium text-lg">{event.name}</p>
+                                        {event.description && (
+                                            <p className="text-gray-600 text-sm mt-1">{event.description}</p>
+                                        )}
+                                    </div>
+                                    <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(event.status)} ml-4`}>
+                                        {event.status ? event.status.charAt(0).toUpperCase() + event.status.slice(1) : 'Unknown'}
+                                    </span>
+                                </div>
+
+                                <div className="flex flex-wrap gap-4 text-sm text-gray-600">
+                                    {event.date && (
+                                        <span>
+                                            <span className="font-medium">Date:</span> {formatDate(event.date, 'short')}
+                                        </span>
+                                    )}
+                                    {event.location && (
+                                        <span>
+                                            <span className="font-medium">Location:</span> {event.location}
+                                        </span>
+                                    )}
+                                    {event.capacity && (
+                                        <span>
+                                            <span className="font-medium">Capacity:</span> {event.participants || 0}/{event.capacity}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
 
                 {filteredEvents.length === 0 && (
                     <div className="text-center py-8 text-gray-500">
